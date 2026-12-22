@@ -28,6 +28,7 @@
 const EventEmitter = require('events');
 const { watchCondition, isParked, watchPower } = require('./condition');
 const PARKED_GRACE_MS = 60000;
+const INVALID_GRACE_MS = 3001;  // the car's state unavailable this long: the ignition no longer counts as on
 const HELD = 'HELD_FOR_SLEEP';    // send()'s verdict for a request the sleep guard kept back
 
 const IFACE = 'com.harman.infotainment.systemfunctions.tasu.tasu.InternalTasu';
@@ -63,15 +64,18 @@ class Diag extends EventEmitter {
         this.parkedSince = 0;         // when the car said the customer is not in it (0: not, or not said)
         this.offSince = 0;            // when the head unit said nobody is using it (0: in use, or not said)
         this.parkedHeld = 0;          // requests not sent for either
-        this.carState = undefined;    // the car's own state, 1..12 (condition.js)
+        this.sleeping = false;        // the head unit said it is going to sleep or powering down
+        this.ignitionUntil = 0;       // the ignition counts as on until then (Infinity: on; its state unavailable: 3 s)
+        this.stateSeen = false;       // the car's state logged once
     }
 
     /** The head unit off (nobody using it) or the car locked and left, longer than the grace: nothing is sent. */
     parked() {
         const now = Date.now();
-        // (the screen switched off while the ignition is on or the car is driven doesn't count: state 7 and up)
-        const ignition = this.carState !== undefined && this.carState >= 7;
-        return (!!this.offSince && !ignition && now - this.offSince >= PARKED_GRACE_MS) || (!!this.parkedSince && now - this.parkedSince >= PARKED_GRACE_MS);
+        if (this.parkedSince && now - this.parkedSince >= PARKED_GRACE_MS) return true;
+        // (the screen switched off while the ignition is on or the car is driven doesn't count: state 7 and up. The head
+        // unit going to sleep does, whatever the last state was: a car that stops sending it left "driving" standing)
+        return !!this.offSince && now - this.offSince >= PARKED_GRACE_MS && (this.sleeping || now >= this.ignitionUntil);
     }
 
     _held() {
@@ -86,17 +90,19 @@ class Diag extends EventEmitter {
 
     async init() {
         watchCondition(this.signals, this.log, (n) => {
-            if (this.carState === undefined) this.log.info('diagnostics: sleep guard: the car\'s state ' + n);
-            this.carState = n;
+            if (n === undefined) { this.ignitionUntil = Date.now() + INVALID_GRACE_MS; return; }
+            if (!this.stateSeen) { this.stateSeen = true; this.log.info('diagnostics: sleep guard: the car\'s state ' + n); }
+            this.ignitionUntil = n >= 7 ? Infinity : 0;
             const p = isParked(n);
             if (p && !this.parkedSince) this.parkedSince = Date.now();
             else if (!p && this.parkedSince) { this.parkedSince = 0; if (!this.offSince) this._awake('the car is in use again'); }
         }, { strict: true });
-        watchPower(this.signals, this.log, (on, raw) => {
-            if (!this.powerSeen) { this.powerSeen = true; this.log.info('diagnostics: sleep guard: the head unit ' + raw); }
+        watchPower(this.signals, this.log, (on, raw, sleeping) => {
+            this.sleeping = sleeping;
+            this.log.info('diagnostics: sleep guard: the head unit ' + raw);
             if (!on && !this.offSince) this.offSince = Date.now();
             else if (on && this.offSince) { this.offSince = 0; if (!this.parkedSince) this._awake('the head unit is on again (' + raw + ')'); }
-        });
+        }, { distinguishSleep: true });
         try {
             this.p = await this.signals.proxy(IFACE, INSTANCE);
             await this.signals.on(this.p, 'sendTasuResponse', (v) => this._onResponse(v), this.log);

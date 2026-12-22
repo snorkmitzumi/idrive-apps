@@ -15,7 +15,7 @@ of several. It is this repository's only app: a fork of
 runtime, build tools) it is built with. The source repo's own guide (how the head unit works, building, writing your own
 app) is in [KIT.md](KIT.md).
 
-**Version 3.3.1.** Developed and tested on a G26 M440i xDrive (B58 with the 48 V mild hybrid, ZF 8HP). Other cars
+**Version 3.3.2.** Developed and tested on a G26 M440i xDrive (B58 with the 48 V mild hybrid, ZF 8HP). Other cars
 with the MGU should work for the values they send. The seats are tested on a G26's front seats only.
 
 > **Cockpit moves the front seats with their own motors.** It does this only while the car stands still, and stops at
@@ -189,10 +189,10 @@ Settings > Screen > **Screen layout** picks one of three:
 **BMW's pop-ups over Cockpit (in-page, 2.9.8):** with the MGU Store's renderer (`mgu-render`) and its page template
 loaded, Cockpit draws inside its own BMW page instead of over the whole HMI. BMW's volume bar, car messages, calls and
 the options menu then appear on top of Cockpit, and BMW's own strip (home button, title, status icons) stays at the
-top, as on BMW's map. With a renderer that has the whole-screen page template (proposed in [MGU Store
-#382](https://github.com/robertnisipeanu/mgu-store/pull/382)), Cockpit fills the whole screen with BMW's strip over its
-top and nothing to set (3.1.0); the Store and other apps keep their page as before. With only the stock template,
-Cockpit gets the area under BMW's title bar. In **map style** there is no tab row at all (2.9.9): the page starts right
+top, as on BMW's map. With `mgu-render` 0.7.0 or newer Cockpit's page has the
+screen's whole width under BMW's title bar (3.3.2, the renderer's `wide` layout; nothing to set, once the head unit has
+restarted with that renderer); the Store and other apps keep their page as before. With an older one, Cockpit gets
+BMW's normal page, a little narrower. In **map style** there is no tab row at all (2.9.9): the page starts right
 under BMW's strip, and BMW's own title in the strip names the page shown (or Settings while open), as on BMW's pages;
 the pages are in the left side bar and on the controller. In the other layouts the tab names sit just below the strip.
 BMW's back arrow is drawn over the page's left edge in-page, as on every BMW page: Cockpit keeps that column free (3.0.0).
@@ -288,7 +288,7 @@ Cockpit starts with the car (the ambient light needs it running) and shows up in
 - **Reads only while the tab that needs them is on screen,** and none once the car is locked and left, so a parked car
   can sleep. From 3.2.0 the diagnostic link itself also sends nothing once the car has been locked and left, or the
   head unit off with the ignition off, for a minute (the ambient light is given back first). That covers every part
-  of Cockpit except a seat move someone just started (a door opening, a press) and that move's own reads, so the body module and gateway aren't kept awake. The ignition on or the engine running lifts it at once. A tab switched off in Settings > Tabs reads nothing at all (Seats off: no door moves a seat either).
+  of Cockpit except a seat move someone just started (a door opening, a press) and that move's own reads, so the body module and gateway aren't kept awake. The ignition on or the engine running lifts it at once. Once the head unit itself goes to sleep it holds whatever the car said last, so a car that stops sending its state after a drive isn't asked on (3.3.2). A tab switched off in Settings > Tabs reads nothing at all (Seats off: no door moves a seat either).
 - **Nothing leaves the car** unless you switch Settings > Log upload on and give it a repository (below). The package
   asks for the MGU Store's internet (`mguInternet`) only for that.
 - **The ambient light is the one thing written:** through the body module, as BMW's own menu does. *Original colour*

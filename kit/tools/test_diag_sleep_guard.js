@@ -77,6 +77,76 @@ const ok = (c, m) => { checks++; assert.ok(c, m); };
     age('offSince');
     ok(await sent() === 0, 'sleep delay (as a struct): not sent');
 
+    // the head unit asleep beats the last ignition reading, and an ignition state that goes unavailable expires (upstream
+    // e9e8674, 54af309): a car that stopped sending its state after "driving" was asked on for good
+    const clock = Date.now;
+    let now = clock();
+    Date.now = () => now;
+    try {
+        const state = (field, value) => sig.car(field, { statusConditionVehicle: value });
+        state('VehicleCondition', 10);
+        ok(await sent() === 0, 'sleep delay overrides the last driving state');
+        sig.power(50);
+        ok(await sent() === 1, 'leaving sleep delay with the screen still off: driving resumes');
+        sig.power('POWERDOWN_MODE_USER_OFF');
+        ok(await sent() === 0, 'power down after communication mode does not restart the grace');
+        sig.power('FULL_ON_USER_ON');
+        ok(await sent() === 1, 'wake after power down');
+
+        state('VehicleCondition', 12);
+        state('vehicleConditionNoCrc', 12);
+        state('VehicleCondition', 15);
+        sig.power('SLEEPDELAY_MODE_USER_OFF');
+        now += 59999;
+        ok(await sent() === 1, 'sleep delay leaves time to hand back control');
+        sig.power({ value: 0 });
+        now += 1;
+        ok(await sent() === 0, 'asleep for a minute with a silent second copy');
+        const calls = sig.calls;
+        ok((await d.functional(0x22, [0xF1, 0x50], { maxMs: 5 })).size === 0 && sig.calls === calls, 'asleep: no broadcast');
+        for (const mode of [7, 'SHUTDOWN_MODE_USER_OFF', 47]) {
+            sig.power(50);
+            sig.power(mode);
+            sig.power(255);
+            ok(await sent() === 0, 'ignition cannot override ' + mode);
+        }
+        sig.power(99);
+        sig.power(9);
+        now += 59999;
+        const call = sig.call;
+        let attempts = 0;
+        sig.call = async () => { attempts++; now++; return 'BUSY'; };
+        const verdict = await d.send(0x12, 0x22, [0xF4, 0x0C], { retryBaseMs: 1 });
+        sig.call = call;
+        ok(verdict === 'HELD_FOR_SLEEP' && attempts === 1, 'a busy request cannot retry past the sleep grace');
+        sig.power('COMMUNICATION_MODE_USER_OFF');
+        state('VehicleCondition', 12);
+        state('vehicleConditionNoCrc', 12);
+        state('VehicleCondition', 15);
+        now += 5000;
+        ok(await sent() === 1, 'the other copy still reports ending drive readiness');
+        state('vehicleConditionNoCrc', 'SIGNAL_UNBEFUELLT');
+        now += 2000;
+        ok(await sent() === 1, 'brief loss of both signals');
+        state('vehicleConditionNoCrc', 15);
+        now += 1100;
+        ok(await sent() === 0, 'repeated unavailable signals cannot extend the ignition exception');
+        state('VehicleCondition', 12);
+        ok(await sent() === 1, 'the same state can return on either copy');
+        state('VehicleCondition', 15);
+        now += 3100;
+        ok(await sent() === 0, 'a single reporting copy can also go unavailable');
+        sig.power('FULL_ON_USER_ON');
+        ok(await sent() === 1, 'an unavailable state alone does not block diagnostics');
+        state('VehicleCondition', 2);
+        now += 5000;
+        ok(await sent() === 1, 'a parked car still has time to hand back control');
+        now += 60000;
+        state('VehicleCondition', 15);
+        ok(await sent() === 0, 'an unavailable signal cannot clear a parked state');
+    } finally { Date.now = clock; }
+    sig.power(50); sig.power('SLEEPDELAY_MODE_USER_OFF'); d.offSince = Date.now() - 61000;
+
     // a request a person asked for just now (Cockpit's seat moves and their reads: a door opening, a press) is sent
     // whatever the guard says: the head unit off with someone sitting in the car (WOHNEN) is what it can't see
     {

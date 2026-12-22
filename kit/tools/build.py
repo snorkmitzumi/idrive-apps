@@ -375,8 +375,8 @@ def build_ui(spec, language='en', hmi='ID7'):
             main_id = cid
     # a canvas screen with "embed": true gets a second state on the renderer's page template (mgu-render's
     # LT_State_A4A_WelcomeApp: BMW's title bar and popups over the app's surface; display.js opens it while the renderer
-    # offers in-page drawing), the Store's way; "embed": "full" a third one too, <NAME>_FULL, on its whole-screen template
-    # (LT_State_A4A_StockExchange: the same over all 1920x720, BMW's strip over the app's top), opened instead where
+    # offers in-page drawing), the Store's way; "embed": "full" a third one too, <NAME>_FULL, in its 'wide' layout
+    # (LT_State_A4A_StockExchange: the whole width, 1920x632 under BMW's title bar), opened instead where
     # the renderer offers it (a renderer with the page template alone keeps <NAME>_EMBED). iDrive 7 only (iDrive 8 has no template), after every other state so no
     # earlier id changes
     # (iDrive 8: the same ids taken, so both descriptions keep the same state ids; no such state written there)
