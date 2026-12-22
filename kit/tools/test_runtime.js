@@ -61,12 +61,13 @@ const touch = (phase, x, y) => { const b = Buffer.alloc(12); b.writeUInt32LE(pha
 async function setup(o) {
     let conn = null;
     // o.embedBox: the renderer offers in-page drawing (mgu-render's page template) with that box; o.fullBox: its
-    // whole-screen template too (caps bit 9, the box in words 13-16)
+    // 'wide' layout too, as mgu-render 0.8 says it (PROTOCOL.md X_READY, 27 words: 44 pixmap side, refresh, the layouts
+    // word, each box; its caps have bit 9, pictures sent packed). o.words13: a renderer without layouts, the same caps
     onConn = (c) => {
         conn = c;
         if (!(o && o.embedBox)) { ready(c); return; }
-        const words = o.embedBox.concat([108, 82, 1790, 638], o.fullBox ? [0, 0].concat(o.fullBox) : []);
-        c.send(X_READY, Buffer.concat([u32(1, 3, o.fullBox ? 7 | 512 : 7), Buffer.from(new Int32Array(words).buffer)]));
+        const words = o.embedBox.concat([108, 82, 1790, 638], o.fullBox ? [4096, 60000, 7].concat(o.fullBox, o.fullBox, 15, [0, 76, 1920, 644]) : o.words13 ? [4096, 60000] : []);
+        c.send(X_READY, Buffer.concat([u32(1, 3, o.fullBox || o.words13 ? 1023 : 7), Buffer.from(new Int32Array(words).buffer)]));
         c.send(READY, u32(4, 1920, 720, 1));
     };
     const log = { errors: [], info() {}, warn() {}, debug() {}, error: (...a) => log.errors.push(a) };
@@ -371,24 +372,28 @@ test('in-page (embed): a screen with "embed": true asks for it where offered, la
     } finally { v.end(); }
 });
 
-test('in-page full screen: a screen with "embed": "full" asks for the whole-screen template where offered, else the page box', async () => {
+test('in-page full screen: a screen with "embed": "full" asks for mgu-render\'s wide layout where offered, else the page box', async () => {
     const X_MODE = 0x4d520001, PLACE = 2;
     const lastMode = (t) => t.c.msgs.filter((m) => m.t === X_MODE).map((m) => Array.from(new Uint32Array(m.p.buffer.slice(m.p.byteOffset, m.p.byteOffset + m.p.length)))).pop();
-    const t = await setup({ embed: 'full', embedBox: [104, 88, 1796, 632], fullBox: [0, 0, 1920, 720] }), d = t.d;
+    const t = await setup({ embed: 'full', embedBox: [104, 88, 1796, 632], fullBox: [0, 88, 1920, 632] }), d = t.d;
     try {
-        assert(d.gpu.info.full && d.gpu.info.fullBox.join() === '0,0,1920,720', JSON.stringify(d.gpu.info));
+        assert(d.gpu.info.full && d.gpu.info.fullBox.join() === '0,88,1920,632', JSON.stringify(d.gpu.info));
         assert.strictEqual(d.embedOn, true, 'in-page');
         assert.deepStrictEqual(t.ui.embedCalls, [true], 'the in-page state opened instead of the screen');
         assert.strictEqual(t.ui.embed.state, 'MAIN_FULL', 'the whole screen\'s state');
         await sleep(100);
-        assert.deepStrictEqual(lastMode(t), [2, 1], 'X_MODE embed on the whole-screen template');
+        assert.deepStrictEqual(lastMode(t), [2, 1], 'X_MODE embed, the wide layout');
         const pl = t.c.msgs.filter((m) => m.t === PLACE).pop().p;
-        assert.deepStrictEqual([pl.readInt32LE(0), pl.readInt32LE(4), pl.readInt32LE(8), pl.readInt32LE(12)], [0, 0, 1920, 720], 'the whole screen');
-        assert(d.place.y === 88 && d.place.h === 632 && d.place.embedTop === 88, 'the layout under BMW\'s strip: ' + JSON.stringify(d.place));
+        assert.deepStrictEqual([pl.readInt32LE(0), pl.readInt32LE(4), pl.readInt32LE(8), pl.readInt32LE(12)], [0, 88, 1920, 632], 'the whole width under BMW\'s title bar');
+        assert(d.place.y === 88 && d.place.h === 632 && !d.place.embedTop && d.place.left === 84, 'the back arrow\'s column kept free: ' + JSON.stringify(d.place));
+        // touches there stay the HMI's (its back arrow): no claim reaches into that column
+        page(d, 50); await sleep(50);
+        const claims = t.c.msgs.filter((m) => m.t === 9).pop().p;
+        assert(claims.length >= 20 && [0, 1].every((i) => 4 + i * 16 + 16 > claims.length || claims.readFloatLE(4 + i * 16) * d.place.scale + d.place.ox >= 83.5), 'claims: ' + claims.toString('hex'));
         assert.strictEqual(t.log.errors.length, 0, JSON.stringify(t.log.errors));
     } finally { t.end(); }
-    // only the page box's template loaded (a renderer without the whole-screen one): the page box's state, as with true
-    const u = await setup({ embed: 'full', embedBox: [104, 88, 1796, 632] });
+    // a renderer without layouts (13 words, the same caps): the page box's state, as with true
+    const u = await setup({ embed: 'full', embedBox: [104, 88, 1796, 632], words13: true });
     try {
         assert(u.d.embedOn && !u.d.embedFull && !u.d.gpu.info.full, 'page box: ' + JSON.stringify(u.d.gpu.info));
         assert.strictEqual(u.ui.embed.state, 'MAIN_EMBED', 'the page box\'s state');
@@ -397,7 +402,7 @@ test('in-page full screen: a screen with "embed": "full" asks for the whole-scre
         assert.deepStrictEqual(lastMode(u), [2], 'X_MODE embed, the page box');
     } finally { u.end(); }
     // "embed": true beside a renderer offering both: the page box, as before
-    const v = await setup({ embed: true, embedBox: [104, 88, 1796, 632], fullBox: [0, 0, 1920, 720] });
+    const v = await setup({ embed: true, embedBox: [104, 88, 1796, 632], fullBox: [0, 88, 1920, 632] });
     try {
         assert(v.d.embedOn && v.d.place.y === 88 && !v.d.place.embedTop, 'page box: ' + JSON.stringify(v.d.place));
         await sleep(100);

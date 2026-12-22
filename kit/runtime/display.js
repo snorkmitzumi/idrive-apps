@@ -94,7 +94,7 @@ const FULL = {
     src: { x: 12, y: 38, w: 1576, h: 482 },
 };
 const LAYOUTS = ['full', 'standard', 'map'];
-// in-page over the whole screen ("embed": "full", the renderer's whole-screen template): BMW's title strip, home button to status icons with its
+// in-page in a box that starts at the screen's top (mgu-render's 'wide' layout, "embed": "full", starts under it): BMW's title strip, home button to status icons with its
 // line under them, is this high over the box's top (measured on a G26's calibration picture); the app's layout starts there
 const EMBED_STRIP = 88;
 // in-page: a dropped connection to the renderer gets this long to come back before the screen leaves its in-page state
@@ -207,7 +207,7 @@ class Display {
             if (this.gpu !== gpu) return;
             clearTimeout(this.embedGrace); this.embedGrace = null;
             // in-page drawing (mgu-render's page template) for a screen that has an in-page state, while offered
-            // ("embed": "full": the whole-screen template where offered, else the page box's)
+            // ("embed": "full": mgu-render's 'wide' layout where offered, else the page box)
             this.embedFull = this._embedOK(true);
             this.embedOn = this.embedFull || this._embedOK(false);
             this.embedTitleShown = null;            // (the in-page state's title written again)

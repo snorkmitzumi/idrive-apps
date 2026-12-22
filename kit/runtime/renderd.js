@@ -35,8 +35,9 @@ const CLAIM = 9, TOUCH = 105, CLOSED = 106;
 // mgu-render/1 (mgu-store native/mgu-render/PROTOCOL.md)
 const X = { MODE: 0x4d520001, GRAB: 0x4d520002, READY: 0x4d520101, STATE: 0x4d520102, CCU: 0x4d520103 };
 const X_MODE_LAYER = 1, X_MODE_EMBED = 2;
-// X_MODE embed's second word, the page template: 0 the page box (under BMW's title bar), 1 the whole screen
-const LAYOUT_FULL = 1, CAP_EMBED_FULL = 512;
+// X_MODE embed's second word, the page layout: 0 the page box, 1 'wide' (mgu-render 0.7.0: the screen's whole width under
+// BMW's title bar, its back arrow over the left edge). X_READY offers a layout by its bit in the layouts word
+const LAYOUT_WIDE = 1;
 const RETRY_SOON_MS = 150;
 
 function msg(type, payload) {
@@ -78,8 +79,8 @@ class RenderClient extends EventEmitter {
 
     /**
      * mgu-render/1's placement: 'layer' (over the whole HMI, as before) or 'embed' (inside the app's own HMI page on the
-     * renderer's page template: BMW's title strip and popups over the app) or 'full' (the same on the renderer's whole-screen
-     * template, the page naming that one). Offered as info.embed / info.full (X_READY) while the template is loaded; sent
+     * renderer's page template: BMW's title strip and popups over the app) or 'full' (the same in the renderer's 'wide'
+     * layout, the page naming that template). Offered as info.embed / info.full (X_READY) while the template is loaded; sent
      * again on every connection. No argument: the mode asked for.
      */
     mode(m) {
@@ -96,7 +97,7 @@ class RenderClient extends EventEmitter {
      *  template would refuse it). */
     _modeWords() {
         const i = this.info || {};
-        if (this.wantMode === 'full' && i.full) return [X_MODE_EMBED, LAYOUT_FULL];
+        if (this.wantMode === 'full' && i.full) return [X_MODE_EMBED, LAYOUT_WIDE];
         if (this.wantMode === 'embed' && i.embed) return [X_MODE_EMBED];
         return [X_MODE_LAYER];
     }
@@ -251,9 +252,11 @@ class RenderClient extends EventEmitter {
                 if (this.info.embed && p.length >= 28) this.info.embedBox = [p.readInt32LE(12), p.readInt32LE(16), p.readInt32LE(20), p.readInt32LE(24)];
                 // the app area (where the HMI leaves room for apps, in screen px): after the embed box
                 this.area = p.length >= 44 ? { x: p.readInt32LE(28), y: p.readInt32LE(32), w: p.readInt32LE(36), h: p.readInt32LE(40) } : null;
-                // the whole-screen template (caps bit 9) and its box, after the app area: for a screen with "embed": "full"
-                this.info.full = !!(modes & 2) && !!(caps & CAP_EMBED_FULL) && p.length >= 68;
-                if (this.info.full) this.info.fullBox = [p.readInt32LE(52), p.readInt32LE(56), p.readInt32LE(60), p.readInt32LE(64)];
+                // the 'wide' layout (its bit in word 13, the layouts offered now) and its box after it, for a screen with
+                // "embed": "full". A renderer without layouts sends 13 words. (Until 3.3.2 this read the draft of
+                // mgu-store#382, a caps bit that says something else in the renderers released since.)
+                this.info.full = !!(modes & 2) && p.length >= 72 && !!(p.readUInt32LE(52) & (1 << LAYOUT_WIDE));
+                if (this.info.full) this.info.fullBox = [p.readInt32LE(56), p.readInt32LE(60), p.readInt32LE(64), p.readInt32LE(68)];
             } else if (type === E.READY) {
                 this.ready = true; this.errLogged = false;
                 this.screen = { w: p.readUInt32LE(4), h: p.readUInt32LE(8) };
