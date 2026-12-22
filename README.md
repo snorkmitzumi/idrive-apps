@@ -15,7 +15,7 @@ of several. It is this repository's only app: a fork of
 runtime, build tools) it is built with. The source repo's own guide (how the head unit works, building, writing your own
 app) is in [KIT.md](KIT.md).
 
-**Version 3.3.2.** Developed and tested on a G26 M440i xDrive (B58 with the 48 V mild hybrid, ZF 8HP). Other cars
+**Version 3.3.3.** Developed and tested on a G26 M440i xDrive (B58 with the 48 V mild hybrid, ZF 8HP). Other cars
 with the MGU should work for the values they send. The seats are tested on a G26's front seats only.
 
 > **Cockpit moves the front seats with their own motors.** It does this only while the car stands still, and stops at
@@ -46,7 +46,9 @@ with the MGU should work for the values they send. The seats are tested on a G26
 The car's live values in four columns of the same size, in M Vitals' look:
 
 - **Engine speed and boost:** with their peaks, the gear and shift point, and the DME's boost target.
-- **Speed, power and torque:** with peaks.
+- **Speed, power and torque:** with peaks. Power is the car's sport display value; if the car stops sending it and the
+  engine's torque and speed say something else, the gauge changes to power worked out from those ("Power (calc)")
+  instead of keeping the old number (3.3.3).
 - **xDrive:** the mode, the rear / front split, the torque to the front axle (from the transfer case), the wheel slip
   front against rear, and each tyre's pressure and temperature (`2.7/9`). A tyre more than 0.2 bar under the car's
   target is shown in the warning colour.
@@ -159,7 +161,10 @@ taken from the source repo at build time.
   entry light shows instead of your colour; your colour comes back once the doors are shut. A setting leaves them to
   the car all the time, which also keeps the white reading light.
 - **Two colours without flashes** (3.2.0): with upper and lower in different colours, the 40 s renewal no longer
-  flashes one zone in the other's colour.
+  flashes one zone in the other's colour. From 3.3.3 a colour change and a moving scene don't either: each light goes
+  straight to its own new colour, the dash first. A change in two colours therefore takes a few seconds to get through
+  the car (one write a light, about 0.2 s each), and breathing in two colours is less smooth than in one. The turn
+  signal's sweep keeps its pace meanwhile.
 - **When the light reads hang** (3.2.0): some body modules (seen on G21 / G22) answer the light read "busy" or not at
   all, while BMW's own menu still works. Cockpit then tests one harmless write per bus, and if the body module takes
   it, your colour goes on all lights at once (one colour, no upper / lower). After three such starts it tries the
