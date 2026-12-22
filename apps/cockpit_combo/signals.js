@@ -138,8 +138,13 @@ function watches(values, engine, sc, log) {
         }, engine.handlers())],
         ['de.bmw.infotainment.drivingexcitement.FES', {
             statusSwitchDriveDynamicSport2: (v) => { logRaw('FES boost', v.displayBoostPressure); put('boostFes', sc('boost', v.displayBoostPressure)); },
-            // the HMI's sport display: power / torque in % of the car's maximum
-            statusVehicleDynamicEngine: (v) => { put('powerPct', sc('sportPct', v.displaySportEnginePower)); put('torquePct', sc('sportPct', v.displaySportEngineTorque)); },
+            // the HMI's sport display: power / torque in % of the car's maximum (a power the car marks as
+            // not there: the last one no longer counts)
+            statusVehicleDynamicEngine: (v) => {
+                const pct = sc('sportPct', v.displaySportEnginePower);
+                if (typeof pct === 'number') put('powerPct', pct); else L.powerPct = null;
+                put('torquePct', sc('sportPct', v.displaySportEngineTorque));
+            },
             // negative = engine braking: shown as 0
             statusActualValueTorque2: (v) => { const tq = sc('torque', v.actualValueTorqueCrankshaft); put('torque', tq === null ? null : Math.max(0, tq)); },
         }],

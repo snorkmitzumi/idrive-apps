@@ -23,6 +23,8 @@ const RANGE = { rpm: [0, 12000], speed: [0, 400], boostFes: [-1, 4], boostDme: [
 const MOVE = { boostFes: 0.03, boostDme: 0.03 };
 const SPLIT_STALE = 10000;            // the car's split this old no longer counts (M Vitals)
 const LMV_FRESH = 3000;               // a front-axle torque this old no longer counts (M Vitals)
+const POWER_FRESH = 5000;             // a sport-display power this old is checked against the engine's own numbers
+const POWER_OFF = 0.15;               // ... and dropped when it is this far off them (of the max power)
 const PEAKS = ['rpm', 'boost', 'power', 'torque', 'lmvFront'];
 const WHEELS_FRESH = 3000;           // wheel speeds this old no longer count (Engine Config's xDrive live)
 const SLIP_KMH = 5;                  // wheel slip only above this (Engine Config's SLIP_KMH)
@@ -58,6 +60,8 @@ class Values {
         const L = this.live;
         L[k] = v;
         if (k === 'rpm') L.rpmT = this.now();
+        if (k === 'torque') L.torqueT = this.now();
+        if (k === 'powerPct') L.powerT = this.now();
         if (k === 'lmvFront') L.lmvT = this.now();
         // (the Performance tab follows the car's values as they come: perf.js)
         if (this.onPut) this.onPut(k, v);
@@ -115,11 +119,25 @@ class Values {
         return src === 'dme' || (src !== 'fes' && !(isNum(this.live.boostFes) && this.trusted('boostFes')));
     }
 
-    /** M Vitals' power(): the sport display's % x max power, else torque x rpm. */
+    /**
+     * M Vitals' power(): the sport display's % x max power, else torque x rpm. A % the car stopped sending doesn't stay
+     * on the gauge: once it is POWER_FRESH old it is 0 with the engine stopped, torque x rpm where that says something
+     * else, and nothing when the engine's numbers stopped too. A steady one isn't sent again, so its age alone isn't it.
+     */
     power() {
-        const L = this.live;
-        if (this.settings.get('powerSource') !== 'calc' && isNum(L.powerPct)) return { kw: L.powerPct / 100 * this.settings.get('maxPower'), calc: false };
-        return { kw: isNum(L.powerCalc) ? L.powerCalc : null, calc: true };
+        const L = this.live, now = this.now(), max = this.settings.get('maxPower');
+        const fresh = (t) => now - (t || 0) < POWER_FRESH;
+        const calc = { kw: isNum(L.powerCalc) ? L.powerCalc : null, calc: true };
+        if (this.settings.get('powerSource') === 'calc') return calc;
+        if (isNum(L.powerPct)) {
+            const sport = { kw: L.powerPct / 100 * max, calc: false };
+            if (fresh(L.powerT) || sport.kw === 0) return sport;
+            if (L.rpm === 0) return { kw: 0, calc: false };
+            if (!fresh(L.rpmT)) return { kw: null, calc: false };
+            return calc.kw !== null && fresh(L.torqueT) && Math.abs(calc.kw - sport.kw) > POWER_OFF * max ? calc : sport;
+        }
+        if (L.rpm === 0 || (fresh(L.rpmT) && fresh(L.torqueT))) return calc;
+        return { kw: null, calc: true };
     }
 
     /** The car's own split is fresh (then the transfer case only gives the Nm). */

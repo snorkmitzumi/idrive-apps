@@ -192,6 +192,33 @@ const checks = [
         const p = v.power();
         assert(p.calc && Math.abs(p.kw - 500 * 4000 / 9549) < 1e-9, JSON.stringify(p));
     }],
+    ['3.3.3 power: a % the car stopped sending does not stay on the gauge, a steady one does', async () => {
+        const { Values } = appModule('values');
+        let clock = 1e6;
+        const v = new Values({ settings: settingsOf({ maxPower: 300 }), log: quiet, now: () => clock, dataDir: tmp('pwold') });
+        const crank = (rpm, nm) => { v.put('rpm', rpm); v.put('torque', nm); };
+        crank(3000, 320); v.put('powerPct', 34);
+        const steady = v.power();
+        clock += 20000; crank(3010, 321);
+        assert.deepStrictEqual(v.power(), steady, 'steady: not sent again, still the sport display\'s');
+        crank(1500, 60);
+        assert(v.power().calc && v.power().kw < 10, 'the engine says otherwise: torque x rpm: ' + JSON.stringify(v.power()));
+        v.put('powerPct', 3);
+        assert.deepStrictEqual(v.power(), { kw: 9, calc: false }, 'sent again: the sport display\'s');
+        v.put('powerPct', 99); clock += 6000; v.put('rpm', 0);
+        assert.deepStrictEqual(v.power(), { kw: 0, calc: false }, 'the engine stopped');
+        crank(3000, 320); v.put('powerPct', 34); clock += 6000;
+        assert.strictEqual(v.power().kw, null, 'nothing from the engine any more');
+        // a power the car marks as not there (255), through the signal handlers
+        const S = SPEC.config.scaling;
+        const sc = (k, raw) => { const c = S[k]; if (!c || raw == null || raw === c.invalid || (c.invalidFrom != null && raw >= c.invalidFrom)) return null; return raw * c.factor + (c.offset || 0); };
+        const fes = appModule('signals').watches(v, { handlers: () => ({}) }, sc, quiet).filter((h) => /FES$/.test(h[0]))[0][1];
+        crank(3000, 200); v.put('powerPct', 99);
+        fes.statusVehicleDynamicEngine({ displaySportEnginePower: 255 });
+        assert(v.power().calc && Math.round(v.power().kw) === 63, 'invalid: torque x rpm: ' + JSON.stringify(v.power()));
+        fes.statusVehicleDynamicEngine({ displaySportEnginePower: 50 });
+        assert(!v.power().calc && v.power().kw > 100, 'valid again');
+    }],
     ['2. split: the car\'s own, else the transfer case', async () => {
         const { Values } = appModule('values');
         let clock = 1e6;
